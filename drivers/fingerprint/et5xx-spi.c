@@ -802,6 +802,7 @@ static int et5xx_parse_dt(struct device *dev, struct et5xx_data *etspi)
 			etspi->regulator_3p3 = NULL;
 			return -EINVAL;
 		}
+		regulator_set_load(etspi->regulator_3p3, 100000);
 		pr_info("btp_regulator ok\n");
 	}
 
