@@ -2579,6 +2579,62 @@ Description:
 return:
 	n.a.
 *******************************************************/
+#if SEC_FW_STATUS
+/* Tianma firmware of the M23: PID 723C, version 0x10 */
+#define NVT_TIANMA_PID		0x723C
+#define NVT_TIANMA_FW_VER	0x10
+#define NVT_TIANMA_REK_LOCK	0x2B9B6
+#define NVT_REK_HOLD_MS		3000
+
+/*
+ * The firmware takes a new baseline when it sees no finger but negative signals
+ * for 166 ms, even while it reports that the ground is unstable. Three or four
+ * fingers on a phone without a good ground look like that. Once the ground is
+ * back, the whole panel stays far above the wrong baseline, every touch counts
+ * as a palm and the touchscreen is dead until the firmware is loaded again.
+ *
+ * Lock the recalibration while the ground is unstable and the screen is in use.
+ * Called with ts->lock held.
+ */
+static void nvt_ts_update_rek_hold(struct nvt_ts_data *ts)
+{
+	unsigned long end;
+	bool hold;
+
+	if (ts->nvt_pid != NVT_TIANMA_PID || ts->fw_ver != NVT_TIANMA_FW_VER ||
+	    ts->power_status != POWER_ON_STATUS)
+		return;
+
+	if (ts->touch_count)
+		ts->last_touch = jiffies;
+
+	end = ts->last_touch + msecs_to_jiffies(NVT_REK_HOLD_MS);
+	hold = (ts->fw_status_record & FW_STATUS_GND_UNSTABLE) && time_before(jiffies, end);
+
+	if (hold != ts->rek_hold) {
+		u8 buf[2] = { NVT_TIANMA_REK_LOCK & 0x7F, hold };
+
+		nvt_set_page(NVT_TIANMA_REK_LOCK);
+		CTP_SPI_WRITE(ts->client, buf, 2);
+		nvt_set_page(ts->mmap->EVENT_BUF_ADDR);
+		ts->rek_hold = hold;
+		input_info(true, &ts->client->dev, "%s: %d\n", __func__, hold);
+	}
+
+	if (hold)
+		schedule_delayed_work(&ts->work_rek_hold, msecs_to_jiffies(NVT_REK_HOLD_MS));
+}
+
+static void nvt_rek_hold_work(struct work_struct *work)
+{
+	struct nvt_ts_data *ts = container_of(work, struct nvt_ts_data, work_rek_hold.work);
+
+	mutex_lock(&ts->lock);
+	nvt_ts_update_rek_hold(ts);
+	mutex_unlock(&ts->lock);
+}
+#endif
+
 static irqreturn_t nvt_ts_work_func(int irq, void *data)
 {
 	uint8_t point_data[POINT_DATA_LEN + 1 + DUMMY_BYTES] = {0};
@@ -2688,6 +2744,10 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 #endif
 
 	nvt_ts_touch_report(ts, point_data);
+
+#if SEC_FW_STATUS
+	nvt_ts_update_rek_hold(ts);
+#endif
 
 XFER_ERROR:
 	mutex_unlock(&ts->lock);
@@ -3258,6 +3318,10 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 
 	INIT_DELAYED_WORK(&ts->work_print_info, nvt_print_info_work);
 	INIT_DELAYED_WORK(&ts->work_read_info, nvt_read_info_work);
+#if SEC_FW_STATUS
+	INIT_DELAYED_WORK(&ts->work_rek_hold, nvt_rek_hold_work);
+	ts->last_touch = jiffies - msecs_to_jiffies(NVT_REK_HOLD_MS);
+#endif
 	schedule_delayed_work(&ts->work_read_info, msecs_to_jiffies(100));
 
 	//---set device node---
@@ -3462,6 +3526,9 @@ static int32_t nvt_ts_remove(struct spi_device *client)
 #endif
 
 	cancel_delayed_work_sync(&ts->work_read_info);
+#if SEC_FW_STATUS
+	cancel_delayed_work_sync(&ts->work_rek_hold);
+#endif
 
 	if (ts->platdata->support_ear_detect)
 		device_init_wakeup(&ts->input_dev->dev, 0);
@@ -3549,6 +3616,9 @@ static void nvt_ts_shutdown(struct spi_device *client)
 #endif /* #if NVT_TOUCH_ESD_PROTECT */
 
 	cancel_delayed_work_sync(&ts->work_read_info);
+#if SEC_FW_STATUS
+	cancel_delayed_work_sync(&ts->work_rek_hold);
+#endif
 
 	ts->power_status = POWER_OFF_STATUS;
 
@@ -3763,6 +3833,15 @@ int32_t nvt_ts_suspend(struct device *dev)
 		input_info(true, &ts->client->dev, "Touch is already suspend(%d)\n", ts->power_status);
 		return 0;
 	}
+
+#if SEC_FW_STATUS
+	/* the firmware keeps running in the low power modes */
+	cancel_delayed_work_sync(&ts->work_rek_hold);
+	mutex_lock(&ts->lock);
+	ts->fw_status_record &= ~FW_STATUS_GND_UNSTABLE;
+	nvt_ts_update_rek_hold(ts);
+	mutex_unlock(&ts->lock);
+#endif
 
 #if NVT_TOUCH_ESD_PROTECT
 	input_info(true, &ts->client->dev,"cancel delayed work sync\n");

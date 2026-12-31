@@ -342,6 +342,9 @@ struct nvt_ts_data {
 
 #if SEC_FW_STATUS
 	u8 fw_status_record;
+	bool rek_hold;
+	unsigned long last_touch;
+	struct delayed_work work_rek_hold;
 #endif
 
 	int fw_index;

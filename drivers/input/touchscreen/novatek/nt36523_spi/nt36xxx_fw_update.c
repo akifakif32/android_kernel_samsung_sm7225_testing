@@ -1086,6 +1086,11 @@ int32_t nvt_update_firmware(const char *firmware_name)
 		goto download_fail;
 	}
 
+#if SEC_FW_STATUS
+	/* a freshly loaded firmware has its recalibration unlocked */
+	ts->rek_hold = false;
+#endif
+
 	/* download firmware process */
 	if (ts->hw_crc)
 		ret = nvt_download_firmware_hw_crc();
@@ -1239,6 +1244,11 @@ int nvt_ts_fw_update_from_external(struct nvt_ts_data *ts, const char *file_path
 		input_err(true, &ts->client->dev, "Download Init failed. (%d)\n", ret);
 		goto download_fail;
 	}
+
+#if SEC_FW_STATUS
+	/* a freshly loaded firmware has its recalibration unlocked */
+	ts->rek_hold = false;
+#endif
 
 	/* download firmware process */
 	if (ts->hw_crc)
