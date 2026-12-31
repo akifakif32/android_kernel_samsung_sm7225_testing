@@ -2535,6 +2535,7 @@ int sec_bat_adjust_temperature(struct sec_battery_info *battery,
 
 #define TEMP_TABLE_SEL_MARGIN		50	/* 5.0 C */
 #define TEMP_TABLE_SEL_VOTES		3
+#define TEMP_TABLE_SEL_VOTES_CABLE	2	/* before the charger warms up */
 
 static int sec_bat_adc_table_to_temp(const sec_bat_adc_table_data_t *t,
 		unsigned int size, int adc)
@@ -2563,18 +2564,11 @@ static int sec_bat_adc_table_to_temp(const sec_bat_adc_table_data_t *t,
 static void sec_bat_select_temp_table(struct sec_battery_info *battery)
 {
 	sec_battery_platform_data_t *pdata = battery->pdata;
+	bool cable = !is_nocharge_type(battery->cable_type);
 	int t_main, t_alt, d_main, d_alt, verdict;
 	unsigned int i;
 
 	if (battery->temp_table_sel || !pdata->temp_adc_table_alt)
-		return;
-
-	/*
-	 * While charging, the charger IC runs much hotter than the battery,
-	 * so only compare the two when no cable is attached. Until a
-	 * decision is made the main table stays in use.
-	 */
-	if (!is_nocharge_type(battery->cable_type))
 		return;
 
 	if (battery->temp_adc <= 0 || battery->chg_temp == 0)
@@ -2594,6 +2588,15 @@ static void sec_bat_select_temp_table(struct sec_battery_info *battery)
 	else
 		verdict = 0;
 
+	/*
+	 * While charging, the charger IC runs hotter than the battery, so
+	 * with a cable attached the comparison can only prove the main table
+	 * wrong. Stay on it if it reports an overheated battery.
+	 */
+	if (cable && (verdict == 1 ||
+		      t_main >= pdata->wire_warm_overheat_thresh))
+		verdict = 0;
+
 	pr_info("%s: adc(%d) main(%d) alt(%d) chg(%d) verdict(%d)\n", __func__,
 		battery->temp_adc, t_main, t_alt, battery->chg_temp, verdict);
 
@@ -2606,7 +2609,8 @@ static void sec_bat_select_temp_table(struct sec_battery_info *battery)
 		battery->temp_table_votes = 0;
 	battery->temp_table_votes += (verdict == 2) ? 1 : -1;
 
-	if (abs(battery->temp_table_votes) < TEMP_TABLE_SEL_VOTES)
+	if (abs(battery->temp_table_votes) <
+	    (cable ? TEMP_TABLE_SEL_VOTES_CABLE : TEMP_TABLE_SEL_VOTES))
 		return;
 
 	battery->temp_table_sel = verdict;
