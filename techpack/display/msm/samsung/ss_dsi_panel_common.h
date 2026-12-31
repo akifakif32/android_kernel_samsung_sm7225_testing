@@ -2689,6 +2689,7 @@ bool ss_is_ub_connected(struct samsung_display_driver_data *vdd);
 void ss_send_ub_uevent(struct samsung_display_driver_data *vdd);
 
 void ss_set_panel_state(struct samsung_display_driver_data *vdd, enum ss_panel_pwr_state panel_state);
+void ss_notify_panel_on_early(struct samsung_display_driver_data *vdd);
 void ss_set_test_mode_state(struct samsung_display_driver_data *vdd, enum ss_test_mode_state state);
 
 /* Do dsi related works before first kickoff (dsi init in kernel side) */

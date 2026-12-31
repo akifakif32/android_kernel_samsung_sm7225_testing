@@ -66,6 +66,7 @@ enum panel_state {
 	PANEL_OFF,
 	PANEL_ON,
 	PANEL_LPM,
+	PANEL_ON_EARLY,
 	MAX_PANEL_STATE,
 };
 

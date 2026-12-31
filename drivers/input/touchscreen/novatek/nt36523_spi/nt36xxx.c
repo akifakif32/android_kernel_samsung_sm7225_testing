@@ -2896,6 +2896,8 @@ int nvt_panel_notifier_callback(struct notifier_block *n, unsigned long data, vo
 	    } else if (d->state == PANEL_OFF) {
 		input_info(true, &ts->client->dev, "%s: Screen off, suspend touch\n", __func__);
 		nvt_ts_suspend(&ts->client->dev);
+	    } else if (d->state == PANEL_ON_EARLY) {
+		nvt_ts_early_resume(&ts->client->dev);
 	    }
 	}
 	return 0;

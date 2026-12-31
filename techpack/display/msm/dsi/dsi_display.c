@@ -7614,6 +7614,9 @@ int dsi_display_prepare(struct dsi_display *display)
 		 * pre prepare since the regulator vote is already
 		 * taken care in splash resource init
 		 */
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+		ss_notify_panel_on_early(vdd);
+#endif
 		rc = dsi_panel_pre_prepare(display->panel);
 		if (rc) {
 			DSI_ERR("[%s] panel pre-prepare failed, rc=%d\n",

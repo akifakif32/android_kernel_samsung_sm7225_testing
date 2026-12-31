@@ -7727,6 +7727,24 @@ void ss_set_panel_state(struct samsung_display_driver_data *vdd, enum ss_panel_p
 	ss_notify_queue_work(vdd, PANEL_EVENT_STATE_CHANGED);
 }
 
+/* Runs before the panel is powered on and reset. Clients that hold the panel
+ * supplies or the reset line while the screen is off must release them here,
+ * otherwise the reset pulse never reaches the panel.
+ */
+void ss_notify_panel_on_early(struct samsung_display_driver_data *vdd)
+{
+	struct panel_state_data state_data = {
+		.display_idx = vdd->ndx,
+		.state = PANEL_ON_EARLY,
+	};
+
+	/* PANEL_OFF is sent from a work, let the clients handle it first */
+	if (vdd->notify_wq)
+		flush_work(&vdd->panel_state_event_work);
+
+	ss_panel_notifier_call_chain(PANEL_EVENT_STATE_CHANGED, &state_data);
+}
+
 void ss_set_test_mode_state(struct samsung_display_driver_data *vdd, enum ss_test_mode_state state)
 {
 	vdd->test_mode_state = state;
